@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Twilio WhatsApp Demo</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        .container { background: #f5f5f5; padding: 20px; border-radius: 10px; margin: 10px 0; }
+        button { background: #25D366; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin: 5px; }
+        button:hover { background: #128C7E; }
+        input, textarea { width: 100%; padding: 10px; margin: 5px 0; border: 1px solid #ddd; border-radius: 5px; }
+        .status { padding: 10px; margin: 10px 0; border-radius: 5px; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+    </style>
+</head>
+<body>
+    <h1>📱 Twilio WhatsApp Demo</h1>
+
+    <div class="container">
+        <h2>📊 Demo Instructions</h2>
+        <p><strong>For Manager Demo:</strong></p>
+        <ol>
+            <li>Click "Send Appointment" to send template message</li>
+            <li>In WhatsApp, reply with "confirm", "cancel", or "reschedule"</li>
+            <li>Show the automatic responses in WhatsApp</li>
+            <li>Try "hello" to show the menu options</li>
+        </ol>
+    </div>
+
+    <div class="container">
+        <h2>📝 Send Custom Message</h2>
+        <input type="text" id="customMessage" placeholder="Enter your message" value="Hello from web interface!">
+        <button onclick="sendCustomMessage()">Send Custom Message</button>
+    </div>
+
+    <div class="container">
+        <h2>📦 Send Order Message</h2>
+        <input type="text" id="orderId" placeholder="Enter order ID" value="ORD-12345">
+        <button onclick="sendOrder()">Send Order Notification</button>
+    </div>
+
+    <div class="container">
+        <h2>📋 Send Template Messages</h2>
+        <select id="templateType">
+            <option value="appointment">Appointment Reminder</option>
+            <option value="order">Order Notification</option>
+            <option value="verification">Verification Code</option>
+        </select>
+        <button onclick="sendTemplate()">Send Template</button>
+    </div>    
+
+    <div class="container">
+        <h2>📤 Sent Messages</h2>
+        <button onclick="loadSentMessages()">Refresh Sent</button>
+        <div id="sentMessages"></div>
+    </div>
+
+    <div class="container">
+        <h2>📨 Received Messages (Webhooks)</h2>
+        <button onclick="loadWebhooks()">Refresh Received</button>
+        <div id="webhooks"></div>
+    </div>
+
+    <div id="status"></div>
+
+    <script>
+        const PHONE = "+8801985834459";
+        
+        function showStatus(message, isError = false) {
+            const status = document.getElementById('status');
+            status.innerHTML = `<div class="status ${isError ? 'error' : 'success'}">${message}</div>`;
+        }
+
+        async function sendQuickMessage(message) {
+            try {
+                const response = await fetch('/send-message', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({to: PHONE, message: message})
+                });
+                const result = await response.json();
+                showStatus(`✅ Message "${message}" sent! SID: ${result.message_sid}`);
+            } catch (error) {
+                showStatus(`❌ Error: ${error.message}`, true);
+            }
+        }
+
+        async function sendCustomMessage() {
+            const message = document.getElementById('customMessage').value;
+            try {
+                const response = await fetch('/send-message', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({to: PHONE, message: message})
+                });
+                const result = await response.json();
+                showStatus(`✅ Custom message sent! SID: ${result.message_sid}`);
+            } catch (error) {
+                showStatus(`❌ Error: ${error.message}`, true);
+            }
+        }
+
+        async function sendTemplate() {
+            const templateType = document.getElementById('templateType').value;
+            let variables = {};
+            
+            if (templateType === 'appointment' || templateType === 'order') {
+                variables = {"1": "12/1", "2": "3pm"};
+            } else if (templateType === 'verification') {
+                variables = {"1": "409173"};
+            }
+
+            try {
+                const response = await fetch('/send-template', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({to: PHONE, template_type: templateType, variables: variables})
+                });
+                const result = await response.json();
+                showStatus(`✅ Template "${templateType}" sent! SID: ${result.message_sid}`);
+            } catch (error) {
+                showStatus(`❌ Error: ${error.message}`, true);
+            }
+        }
+
+        async function sendOrder() {
+            const orderId = document.getElementById('orderId').value;
+            try {
+                const response = await fetch('/send-order', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({order_id: orderId})
+                });
+                const result = await response.json();
+                const successCount = result.results.filter(r => r.status === 'sent').length;
+                showStatus(`✅ Order ${orderId} sent to ${successCount} recipients!`);
+            } catch (error) {
+                showStatus(`❌ Error: ${error.message}`, true);
+            }
+        }
+
+        async function loadWebhooks() {
+            try {
+                const response = await fetch('/webhooks');
+                const webhooks = await response.json();
+                const webhookDiv = document.getElementById('webhooks');
+                
+                if (webhooks.length === 0) {
+                    webhookDiv.innerHTML = '<p>No webhook messages yet. Send a message from WhatsApp!</p>';
+                    return;
+                }
+                
+                let html = '<table border="1" style="width:100%; border-collapse:collapse;">';
+                html += '<tr><th>Time</th><th>From</th><th>Message</th><th>Our Reply</th></tr>';
+                
+                webhooks.slice().reverse().forEach(webhook => {
+                    html += `<tr>
+                        <td>${webhook.timestamp}</td>
+                        <td>${webhook.from}</td>
+                        <td>${webhook.message}</td>
+                        <td>${webhook.reply}</td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                webhookDiv.innerHTML = html;
+            } catch (error) {
+                showStatus(`❌ Error loading webhooks: ${error.message}`, true);
+            }
+        }
+
+        async function loadSentMessages() {
+            try {
+                const response = await fetch('/sent-messages');
+                const messages = await response.json();
+                const sentDiv = document.getElementById('sentMessages');
+                
+                if (messages.length === 0) {
+                    sentDiv.innerHTML = '<p>No messages sent yet. Click buttons above to send!</p>';
+                    return;
+                }
+                
+                let html = '<table border="1" style="width:100%; border-collapse:collapse;">';
+                html += '<tr><th>Time</th><th>Type</th><th>Message</th><th>To</th></tr>';
+                
+                messages.slice().reverse().forEach(msg => {
+                    html += `<tr>
+                        <td>${msg.timestamp}</td>
+                        <td>${msg.type}</td>
+                        <td>${msg.message}</td>
+                        <td>${msg.to}</td>
+                    </tr>`;
+                });
+                
+                html += '</table>';
+                sentDiv.innerHTML = html;
+            } catch (error) {
+                showStatus(`❌ Error loading sent messages: ${error.message}`, true);
+            }
+        }
+
+        // Load on page load only
+        window.onload = () => {
+            loadWebhooks();
+            loadSentMessages();
+        };
+    </script>
+</body>
+</html>
